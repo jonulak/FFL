@@ -110,6 +110,27 @@ def test_add_body_items_agree_with_espns_executed_record():
         assert sent.items() <= done.items()
 
 
+def test_drop_body_agrees_with_espns_executed_record():
+    rec = fx("drop_executed_record.json")
+    body = W.drop_body(3121023, rec["scoringPeriodId"], rec["teamId"], "{SWID}")
+    for k in ("type", "executionType", "teamId", "scoringPeriodId", "memberId", "isLeagueManager"):
+        assert body[k] == rec[k]
+    for sent, done in zip(body["items"], rec["items"], strict=True):
+        assert sent.items() <= done.items()
+
+
+def test_drop_player_raises_unless_espn_says_executed(monkeypatch):
+    connect_home()
+    monkeypatch.setenv("FFL_WRITES", "1")
+    monkeypatch.setattr(W, "_team_id", lambda **k: 7)
+    answer = {"status": "EXECUTED"}
+    monkeypatch.setattr(W, "_post", lambda *a, **k: answer)
+    W.drop_player(1, 6, ref=home_league())
+    answer["status"] = "FAILED"
+    with pytest.raises(W.WriteError):
+        W.drop_player(1, 6, ref=home_league())
+
+
 def test_add_free_agent_writes_off_records_without_network(monkeypatch):
     monkeypatch.setenv("FFL_WRITES", "0")
     W._fake(home_league()).adds.clear()

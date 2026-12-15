@@ -4,7 +4,7 @@ import type { Decision, DecisionPrefs, DecisionRef, Presets } from "./api";
 export const DEFAULT_DECISION_PREFS: DecisionPrefs = { log: true, page: true };
 
 export const KIND_LABEL: Record<string, string> = { lineup: "Lineup", sit: "Sit", unsit: "Unsit", claims: "Claims",
-  free_add: "Add", trade: "Trade", draft: "Draft", note: "Note" };
+  free_add: "Add", drop: "Drop", trade: "Trade", draft: "Draft", note: "Note" };
 
 export const needsRationale = (d: Pick<Decision, "rationale">) => d.rationale == null;
 

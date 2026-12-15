@@ -935,6 +935,43 @@ class AddIn(BaseModel):
     drop: int | None = None
 
 
+def _read_roster(data, ref: LeagueRef) -> tuple[dict, int | None]:
+    """ESPN's roster flags read now, and its scoring period (None: unsaid); refused once its week is past the page's."""
+    try:
+        flags = espn_season.roster_flags(espn_season.fresh_league(ref=ref), ref=ref)
+        _, period = espn_write.pending_state(JUST_READ_S, ref=ref)
+    except espn_write.WriteError as e:
+        raise _espn_error(e)
+    except Exception as e:  # noqa: BLE001 — the mRoster read
+        raise HTTPException(502, {"source": "espn", "error": str(e)})
+    if period is not None and espn_season.league_period(period, ref=ref) != data["week"]:
+        espn_season.refresh_league()
+        for c in caches_for_league(ref):
+            c.drop("waivers")
+        raise HTTPException(409, {"error": "ESPN's week changed — reload"})
+    return flags, period
+
+
+def _unanswered(what: str, ref: LeagueRef) -> HTTPException:
+    """ESPN may have executed a write before the connection died, as /lineup: the pages are read anew."""
+    for c in caches_for_league(ref):
+        c.drop("waivers")
+        c.drop("roster")
+    return HTTPException(502, {"source": "espn", "error": f"ESPN did not answer — the {what} may have happened; reload",
+                               "uncertain": True})
+
+
+def _leave_plan(week: int, add: int | None, drop: int | None, ref: LeagueRef):
+    """Both out of the claims plan after ESPN took a roster change; a DB error leaves them there, flagged, until edited."""
+    try:
+        plan = _load_plan(week, CLAIMS_REUSE_S, ref=ref)
+        groups = claims_mod.taken_out(plan["groups"], add, drop)
+        if groups != plan["groups"]:
+            _save_plan({**plan, "groups": groups}, ref=ref)
+    except db.DBError as e:
+        log.warning("roster changed, but the claims plan not updated: %s", e)
+
+
 LOCKED_DROP = "his game has started: ESPN won't drop him for a free agent"
 
 
@@ -950,18 +987,7 @@ def roster_add(body: AddIn, ref: LeagueRef = Depends(open_league)):
         status = _fresh_status(data, ref=ref)
         if status.get(body.add) != claims_mod.FREE:
             raise HTTPException(409, {"error": "no longer a free agent: put him on the claims sheet"})
-        try:
-            flags = espn_season.roster_flags(espn_season.fresh_league(ref=ref), ref=ref)
-            _, period = espn_write.pending_state(JUST_READ_S, ref=ref)
-        except espn_write.WriteError as e:
-            raise _espn_error(e)
-        except Exception as e:  # noqa: BLE001 — the mRoster read
-            raise HTTPException(502, {"source": "espn", "error": str(e)})
-        if period is not None and espn_season.league_period(period, ref=ref) != data["week"]:
-            espn_season.refresh_league()
-            for c in caches_for_league(ref):
-                c.drop("waivers")
-            raise HTTPException(409, {"error": "ESPN's week changed — reload"})
+        flags, period = _read_roster(data, ref)
         # locks and droppable from this read; slots as the claims see them (the fake's overlay included)
         roster = [{**p, **{k: v for k, v in flags.get(p["player_id"], {}).items() if k in ("locked", "droppable")}}
                   for p in _claims_roster(data, ref=ref)]
@@ -978,25 +1004,56 @@ def roster_add(body: AddIn, ref: LeagueRef = Depends(open_league)):
             espn_write.add_free_agent(body.add, body.drop, data["week"] if period is None else period, ref=ref)
         except espn_write.WriteError as e:
             raise _espn_error(e)
-        except requests.RequestException as e:  # ESPN may have executed it before the connection died, as /lineup
-            for c in caches_for_league(ref):
-                c.drop("waivers")
-                c.drop("roster")
-            raise HTTPException(502, {"source": "espn", "error": "ESPN did not answer — the add may have happened; reload",
-                                      "uncertain": True}) from e
+        except requests.RequestException as e:
+            raise _unanswered("add", ref) from e
         dec = None
         if _records(ref=ref):
             names = {i: r["name"] for i, r in _pool_rows(data).items()} | {r["player_id"]: r["name"] for r in roster}
             row = claims_mod.free_add_rows([{"group": None, "add": body.add, "drop": body.drop}], names, data["week"])[0]
             dec = _record(_mark_fake(row), ref=ref)
         # he is on the roster now, and the dropped player gone: both out of the claims plan
+        _leave_plan(data["week"], body.add, body.drop, ref)
+        _roster_changed(ref)
+        return {"decision": dec}
+    finally:
+        lock.release()
+
+
+class DropIn(BaseModel):
+    player_id: int
+
+
+@app.post("/roster/drop")
+def roster_drop(body: DropIn, ref: LeagueRef = Depends(open_league)):
+    """Drop one player now, nobody added. The claims' checks stay out of it: they refuse an IR player, and any plan
+    while one sits on IR with no designation, which is the roster a drop gets unstuck."""
+    lock = _lock("submit", ref)  # the claims' lock, as /roster/add
+    if not lock.acquire(blocking=False):
+        raise HTTPException(409, {"error": "a submit, add or drop is already running"})
+    try:
+        data = _pool(ref)
+        flags, period = _read_roster(data, ref)
+        p = flags.get(body.player_id)
+        if p is None:
+            raise HTTPException(409, {"error": "not on your roster: reload"})
+        if p.get("locked"):
+            raise HTTPException(409, {"error": "his game has started: ESPN won't drop him now"})
+        if p.get("droppable") is False:
+            raise HTTPException(409, {"error": "he is on ESPN's undroppable list"})
         try:
-            plan = _load_plan(data["week"], CLAIMS_REUSE_S, ref=ref)
-            groups = claims_mod.taken_out(plan["groups"], body.add, body.drop)
-            if groups != plan["groups"]:
-                _save_plan({**plan, "groups": groups}, ref=ref)
-        except db.DBError as e:  # ESPN took the add: the plan shows him as "already on your roster" until edited
-            log.warning("added, but the claims plan not updated: %s", e)
+            espn_write.drop_player(body.player_id, data["week"] if period is None else period, ref=ref)
+        except espn_write.WriteError as e:
+            raise _espn_error(e)
+        except requests.RequestException as e:
+            raise _unanswered("drop", ref) from e
+        dec = None
+        if _records(ref=ref):
+            names = {r["player_id"]: r["name"] for r in data.get("roster", [])}
+            name = p.get("name") or names.get(body.player_id, str(body.player_id))
+            dec = _record(_mark_fake({"at": decisions_mod.now_iso(), "week": data["week"], "kind": "drop", "source": "app",
+                                      "title": f"Week {data['week']} drop: {name}", "decision": f"drop {name}", "facts": {},
+                                      "rationale": None, "player_ids": [body.player_id]}), ref=ref)
+        _leave_plan(data["week"], None, body.player_id, ref)
         _roster_changed(ref)
         return {"decision": dec}
     finally:

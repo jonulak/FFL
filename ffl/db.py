@@ -655,7 +655,7 @@ decisions_table = sa.Table(
     _season(),
     sa.Column("at", sa.String, nullable=False),          # ISO seconds with offset (app/session); YYYY-MM-DD (import)
     sa.Column("week", sa.Integer),
-    sa.Column("kind", sa.String, nullable=False),        # lineup|sit|unsit|claims|free_add|trade|draft|note
+    sa.Column("kind", sa.String, nullable=False),        # lineup|sit|unsit|claims|free_add|drop|trade|draft|note
     sa.Column("source", sa.String, nullable=False),      # app|session|import
     sa.Column("title", sa.String, nullable=False),
     sa.Column("decision", sa.String, nullable=False, default=""),
