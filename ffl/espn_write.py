@@ -43,6 +43,7 @@ class _Fake:
     """One league's in-memory ESPN under FFL_WRITES=0 (dev/tests)."""
     claims: list[dict] = field(default_factory=list)
     adds: list[dict] = field(default_factory=list)
+    drops: list[int] = field(default_factory=list)  # players dropped on their own
     fail_adds: set[int] = field(default_factory=set)  # ids whose instant add "was taken"
     period: int | None = None  # ESPN's scoring period; None means "the plan week"
     last_run: str | None = None  # the last waiver run, local ISO
@@ -155,6 +156,14 @@ def add_body(add: int, drop: int | None, week: int, team_id: int, member_id: str
     body = {**submit_body(add, drop, week, team_id, member_id), "type": "FREEAGENT"}
     del body["bidAmount"]
     return body
+
+
+def drop_body(player_id: int, week: int, team_id: int, member_id: str) -> dict:
+    # shortcut: never captured from ESPN's site, built from its record of executed drops
+    # (tests/fixtures/espn_write/drop_executed_record.json), none of them out of IR; record a real request and pin it
+    return {"isLeagueManager": False, "teamId": team_id, "type": "ROSTER", "memberId": member_id,
+            "scoringPeriodId": week, "executionType": "EXECUTE",
+            "items": [{"playerId": player_id, "type": "DROP", "fromTeamId": team_id}]}
 
 
 def parse_pending(doc: dict, team_id: int) -> list[dict]:
@@ -397,3 +406,15 @@ def add_free_agent(add: int, drop: int | None, week: int, *, ref) -> None:
     if not isinstance(res, dict) or res.get("status") != "EXECUTED":
         status = res.get("status") if isinstance(res, dict) else None
         raise WriteError(200, f"instant add not executed (status {status!r})")
+
+
+def drop_player(player_id: int, week: int, *, ref) -> None:
+    """Drop one player, nobody added; raises WriteError unless ESPN executed it."""
+    if not _writes():
+        _fake(ref).drops.append(player_id)
+        return
+    c = _own(ref)
+    res = _post(drop_body(player_id, week, _team_id(ref=ref), c.swid), cookies=c, ref=ref)
+    if not isinstance(res, dict) or res.get("status") != "EXECUTED":
+        status = res.get("status") if isinstance(res, dict) else None
+        raise WriteError(200, f"drop not executed (status {status!r})")

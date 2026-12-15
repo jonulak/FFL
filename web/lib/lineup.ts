@@ -277,3 +277,11 @@ export function lineupFailure(status: number | null, body: unknown, message: str
   if (typeof detail === "string" && detail) return { text: detail, reload: false, moved: false };
   return { text: `Not moved: ${message}`, reload: false, moved: false };
 }
+
+// A refused POST /roster/drop. With no reason in the answer (a timeout, a bare 500) ESPN may have taken it, so it
+// never reads as not dropped; every "reload" the API asks for gets the button.
+export function dropFailure(status: number | null, body: unknown, message: string): LineupFailure {
+  const f = lineupFailure(status, body, message);
+  const text = f.text.startsWith("Not moved: ") ? "No clear answer: ESPN may have dropped him. Reload to see the roster." : f.text;
+  return { text, reload: /reload/i.test(text), moved: false };
+}

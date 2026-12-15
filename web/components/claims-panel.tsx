@@ -388,7 +388,7 @@ function RosterBlock() {
       <AlertDescription>
         <ul className="space-y-0.5">
           {errors.map((e, i) => (
-            <li key={i}>{e.player_id != null && <span className="font-medium">{player(e.player_id)?.name ?? `player ${e.player_id}`} </span>}{e.reason}. Move him off IR on the Roster page first.</li>
+            <li key={i}>{e.player_id != null && <span className="font-medium">{player(e.player_id)?.name ?? `player ${e.player_id}`} </span>}{e.reason}. Move him off IR or drop him on the Roster page first.</li>
           ))}
         </ul>
       </AlertDescription>

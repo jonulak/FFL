@@ -1,0 +1,27 @@
+{
+ "bidAmount": 0,
+ "executionType": "EXECUTE",
+ "id": "00000000-0000-0000-0000-000000000000",
+ "isActingAsTeamOwner": false,
+ "isLeagueManager": false,
+ "isPending": false,
+ "items": [
+  {
+   "fromLineupSlotId": 20,
+   "fromTeamId": 7,
+   "isKeeper": false,
+   "overallPickNumber": 0,
+   "playerId": 3121023,
+   "toLineupSlotId": -1,
+   "toTeamId": 0,
+   "type": "DROP"
+  }
+ ],
+ "memberId": "{SWID}",
+ "proposedDate": 1797125143838,
+ "rating": 0,
+ "scoringPeriodId": 14,
+ "status": "EXECUTED",
+ "teamId": 7,
+ "type": "ROSTER"
+}
