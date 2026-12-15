@@ -262,7 +262,7 @@ export function IrBlocked({ c, onFix, disabled }: { c: Card; onFix: () => void; 
   return (
     <Alert className="flex flex-wrap items-center gap-x-4 gap-y-2.5 border-out/45 bg-out/[0.08] px-3.5 py-3 text-foreground">
       <AlertDescription className="min-w-0 flex-1 basis-56 text-[0.9375rem] leading-snug text-pretty text-foreground">
-        <span className="font-semibold">{c.name}</span> is on IR with no injury designation — ESPN blocks every move until he comes off IR.
+        <span className="font-semibold">{c.name}</span> is on IR with no injury designation — ESPN blocks every move until he comes off IR or is dropped.
       </AlertDescription>
       <Button variant="outline" className="h-11 shrink-0 px-4 md:h-9" disabled={disabled || isLocked(c)} onClick={onFix}>
         Move {shortName(c.name)}
@@ -364,7 +364,7 @@ function PlayerRow({ c, week, open, onOpen, swap, notice, illegal }: {
           {error && <Failure f={error} reload={swap.reload} />}
           {notice && !error && <p aria-hidden className="log-in pt-1 text-right text-xs text-muted-foreground [grid-area:msg]">{notice}</p>}
           {illegal && !error && !notice && (
-            <p className="log-in pt-1 text-right text-xs font-medium text-out [grid-area:msg]">No injury designation — move him off IR</p>
+            <p className="log-in pt-1 text-right text-xs font-medium text-out [grid-area:msg]">No injury designation — move him off IR or drop him</p>
           )}
         </div>
         <CollapsibleContent>

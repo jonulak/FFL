@@ -2,15 +2,16 @@
 
 import { ArrowDownToLine, BriefcaseMedical, Lock } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Item } from "@/components/ui/item";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import type { Card } from "@/lib/api";
 import { pts, shortName } from "@/lib/format";
-import { accepts, type Fill, type FillOption, gainText, recommendedFill, recommendedTarget, slotLabel, type SwapOption, type Target } from "@/lib/lineup";
-import { PHONE_INSET } from "./claims-submit";
-import { CallChip, Headshot, InjuryMark, IrBlocked } from "./roster-cards";
+import { accepts, type Fill, type FillOption, gainText, isLocked, type LineupFailure, recommendedFill, recommendedTarget, slotLabel, type SwapOption, type Target } from "@/lib/lineup";
+import { PHONE_ACTION, PHONE_INSET } from "./claims-submit";
+import { CallChip, Failure, Headshot, InjuryMark, IrBlocked } from "./roster-cards";
 import { Spinner, Swap } from "./motion";
 
 // md and up gets the centred dialog; the phone and tablet get the bottom sheet. Closed on the server, so the
@@ -51,6 +52,43 @@ function SitToggle({ c, week, sit, disabled }: { c: Card; week: number; sit: Sit
         <Switch id={id} className="data-unchecked:bg-foreground/20 dark:data-unchecked:bg-foreground/25" checked={c.sat} disabled={disabled || busy} onCheckedChange={(on) => sit.set(c, on)} />
       </label>
       {error && <p key={error} role="alert" className="log-in px-2 pb-1.5 text-sm text-out">{error}</p>}
+    </div>
+  );
+}
+
+// The drop's state, owned by RosterLive: who is being dropped, the last refusals, and the page's reload.
+export type DropControl = { pending: number | null; errors: ({ id: number } & LineupFailure)[]; run: (c: Card) => void; reload: () => void };
+
+// Drop him from the team, nobody added. Every other row here posts on one tap; this one cannot be taken back, so it asks.
+function DropPlayer({ c, drop, disabled }: { c: Card; drop: DropControl; disabled: boolean }) {
+  const [asking, setAsking] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const busy = drop.pending === c.player_id;
+  const error = drop.errors.find((e) => e.id === c.player_id);
+  // the button just pressed goes away: focus stays here, so a keyboard or a screen reader lands on the question
+  const ask = (on: boolean) => { setAsking(on); box.current?.focus(); };
+  return (
+    <div ref={box} tabIndex={-1} role="group" aria-label={`Drop ${c.name}`} className="border-t border-foreground/10 pt-3 outline-none">
+      {asking ? (
+        <>
+          <p role="status" className="text-sm text-pretty">
+            <span className="font-semibold">Drop {c.name}?</span>{" "}
+            <span className="text-muted-foreground">ESPN releases him now. You can&apos;t undo this here.</span>
+          </p>
+          {error && <Failure f={error} reload={drop.reload} />}
+          <div className="mt-3 flex items-center justify-end gap-2">
+            <Button variant="ghost" className={PHONE_ACTION} disabled={busy} onClick={() => ask(false)}>Keep</Button>
+            <Button className={`min-w-28 ${PHONE_ACTION}`} disabled={busy || disabled} onClick={() => drop.run(c)}>
+              <Spinner on={busy} />
+              {busy ? "Dropping" : "Drop"}
+            </Button>
+          </div>
+        </>
+      ) : (
+        <Button variant="outline" className={`w-full ${PHONE_ACTION}`} disabled={disabled || isLocked(c)} onClick={() => ask(true)}>
+          Drop {c.name}
+        </Button>
+      )}
     </div>
   );
 }
@@ -146,9 +184,9 @@ function OptionRow({ r, rec, onPick }: { r: Row; rec: boolean; onPick: () => voi
   );
 }
 
-function Body({ subject, move, blocked, onFix, week, sit, busy, Title, Description }: {
+function Body({ subject, move, blocked, onFix, week, sit, drop, busy, Title, Description }: {
   subject: SheetSubject; move: (p: SheetPick) => void; blocked: Card | null; onFix: (c: Card) => void;
-  week: number; sit: SitControl; busy: boolean; Title: typeof DialogTitle; Description: typeof DialogDescription;
+  week: number; sit: SitControl; drop: DropControl; busy: boolean; Title: typeof DialogTitle; Description: typeof DialogDescription;
 }) {
   const rows = subject.kind === "card" ? cardRows(subject.card, subject.options) : fillRows(subject.slot, subject.options);
   // lineup.swapOptions / fillOptions put the call's move first; say so on that row
@@ -208,15 +246,16 @@ function Body({ subject, move, blocked, onFix, week, sit, busy, Title, Descripti
           {rows.map((r, i) => <OptionRow key={r.key} r={r} rec={i === 0 && rec} onPick={() => { if (r.pick) move(r.pick); }} />)}
         </ul>
       </div>
+      {subject.kind === "card" && <DropPlayer c={subject.card} drop={drop} disabled={busy} />}
     </>
   );
 }
 
 // The swap sheet: the picked player's options, or who can fill an empty slot, best change to the lineup first. A
 // tap posts the move and closes the sheet at once: the page shows the move before ESPN answers (RosterLive).
-export function SwapSheet({ subject, move, onClose, blocked, onFix, week, sit, busy }: {
+export function SwapSheet({ subject, move, onClose, blocked, onFix, week, sit, drop, busy }: {
   subject: SheetSubject | null; move: (p: SheetPick) => void; onClose: () => void;
-  blocked: Card | null; onFix: (c: Card) => void; week: number; sit: SitControl; busy: boolean;
+  blocked: Card | null; onFix: (c: Card) => void; week: number; sit: SitControl; drop: DropControl; busy: boolean;
 }) {
   const desk = useDesk();
   // hold the last subject through the closing animation, when RosterLive has already cleared it
@@ -240,7 +279,7 @@ export function SwapSheet({ subject, move, onClose, blocked, onFix, week, sit, b
   const onOpenChange = (o: boolean) => { if (!o) onClose(); };
   const body = shown && (
     <Body key={shown.kind === "card" ? `p${shown.card.player_id}` : `s${shown.slot}`} subject={shown} move={move}
-      blocked={blocked} onFix={onFix} week={week} sit={sit} busy={busy} Title={desk ? DialogTitle : SheetTitle} Description={desk ? DialogDescription : SheetDescription} />
+      blocked={blocked} onFix={onFix} week={week} sit={sit} drop={drop} busy={busy} Title={desk ? DialogTitle : SheetTitle} Description={desk ? DialogDescription : SheetDescription} />
   );
   if (desk) {
     return (

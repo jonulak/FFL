@@ -6,12 +6,12 @@ import { ClientError, clientPost } from "@/app/api-client";
 import { toast } from "sonner";
 import type { Card, DecisionRef, Roster } from "@/lib/api";
 import { deferred, followedLineup, followedSit } from "@/lib/decisions";
-import { afterFailure, applyOps, fillOptions, irIllegal, lineupFailure, type LineupFailure, type Move, movesFor, type Op, opIds, swapOptions, withoutBusy } from "@/lib/lineup";
+import { afterFailure, applyOps, dropFailure, fillOptions, irIllegal, lineupFailure, type LineupFailure, type Move, movesFor, type Op, opIds, swapOptions, withoutBusy } from "@/lib/lineup";
 import { useDecisionPrefs } from "./decision-prefs";
 import { RationaleDialog } from "./rationale-dialog";
 import { usePresets } from "./rationale-form";
 import { type Notice, RosterRows, type SwapControl } from "./roster-cards";
-import { type SheetPick, type SheetSubject, type SitControl, SwapSheet } from "./swap-sheet";
+import { type DropControl, type SheetPick, type SheetSubject, type SitControl, SwapSheet } from "./swap-sheet";
 import { useFlip } from "./use-flip";
 import { overlayRoster } from "@/lib/overlay";
 import { useLive } from "./use-live";
@@ -41,8 +41,9 @@ export function RosterLive({ initial }: { initial: Roster }) {
   const [errors, setErrors] = useState<({ id: number } & LineupFailure)[]>([]);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [sitErrors, setSitErrors] = useState<{ id: number; text: string }[]>([]);
+  const [dropping, setDropping] = useState<number | null>(null);
   const shown = useMemo(() => applyOps(data, ops), [data, ops]);
-  const busy = useMemo(() => new Set(ops.flatMap(opIds)), [ops]);
+  const busy = useMemo(() => new Set([...ops.flatMap(opIds), ...(dropping == null ? [] : [dropping])]), [ops, dropping]);
   // the last answer, for a `moved` refusal to lay its moves over (it lands after other ops may have answered)
   const latest = useRef(data);
   useEffect(() => { latest.current = data; }, [data]);
@@ -158,10 +159,34 @@ export function RosterLive({ initial }: { initial: Roster }) {
     });
   };
 
+  // Drop him: after the ops still out, and waited for, never drawn ahead of ESPN (it can't be taken back). A refusal
+  // shows in his sheet, and under his row once that is closed.
+  const dropPlayer = (c: Card) => {
+    if (busy.has(c.player_id) || dropping != null) return;
+    const id = c.player_id;
+    clear();
+    setDropping(id);
+    chain.current = chain.current.then(async () => {
+      try {
+        const r = await clientPost<{ decision: DecisionRef | null }>("/roster/drop", { player_id: id }, MOVE_MS);
+        setPicked((p) => (p === id ? null : p));
+        toast(shown.writes ? `Dropped ${c.name}` : `Test mode: dropped ${c.name} (fake write)`);
+        if (r.decision?.needs_rationale && prefs.log) setAsking({ kind: "drop", title: `Dropped ${c.name}`, targets: Promise.resolve([r.decision.id]) });
+        router.refresh();
+      } catch (e) {
+        const f = e instanceof ClientError ? dropFailure(e.status, e.body, e.message) : dropFailure(null, null, message(e));
+        setErrors((es) => [...es.filter((x) => x.id !== id), { id, ...f }]);
+      } finally {
+        setDropping(null);
+      }
+    });
+  };
+
   const reload = () => { setErrors([]); router.refresh(); };
   const sitting = ops.flatMap((o) => (o.kind === "sit" ? [o.id] : []));
   const swap: SwapControl = { picked: pickedCard, pending: [...busy], errors, pick, fill: openFill, reload };
   const sit: SitControl = { pending: sitting, errors: sitErrors, set: setSat };
+  const drop: DropControl = { pending: dropping, errors, run: dropPlayer, reload: () => { close(); reload(); } };
   const held = pickedCard != null && busy.has(pickedCard.player_id);
 
   return (
@@ -169,7 +194,7 @@ export function RosterLive({ initial }: { initial: Roster }) {
       <RosterRows cards={shown.cards} empty={shown.empty_slots} week={shown.week}
         open={open} setOpen={setOpen} swap={swap} notice={notice} rootRef={root} />
       <SwapSheet subject={subject} move={move} onClose={close} blocked={irIllegal(shown.cards)} onFix={pick}
-        week={shown.week} sit={sit} busy={held} />
+        week={shown.week} sit={sit} drop={drop} busy={held} />
       <RationaleDialog decision={asking} presets={presets} onClose={() => setAsking(null)} />
     </>
   );

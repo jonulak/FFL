@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Card } from "./api";
-import { accepts, pairStarters, afterFailure, applyMoves, applyOps, fillOptions, gainText, irEligible, irIllegal, isLocked, isMismatch, lineupFailure, movesFor, type Op, opIds, recommendedTarget, slotLabel, swapOptions, targets, wantedSlot, withoutBusy } from "./lineup";
+import { dropFailure, accepts, pairStarters, afterFailure, applyMoves, applyOps, fillOptions, gainText, irEligible, irIllegal, isLocked, isMismatch, lineupFailure, movesFor, type Op, opIds, recommendedTarget, slotLabel, swapOptions, targets, wantedSlot, withoutBusy } from "./lineup";
 
 const c = (player_id: number, pos: string, slot: string, play_proj: number, extra: Partial<Card> = {}) =>
   ({ player_id, name: `P${player_id}`, pos, slot, play_proj, locked: false,
@@ -365,5 +365,21 @@ describe("pairStarters", () => {
     expect(pairStarters(["QB"], [p(1, "QB"), p(2, "TQB")], []).map(([s, a]) => [s, a?.player_id])).toEqual([["QB", 1], ["TQB", 2]]);
     expect(pairStarters(undefined, [p(1, "QB"), p(3, "RB")], [p(12, "RB")]).map(([s, a, b]) => [s, a?.player_id, b?.player_id])).toEqual([
       ["QB", 1, 12], ["RB", 3, undefined]]);
+  });
+});
+
+describe("dropFailure", () => {
+  const body = (error: string) => ({ detail: { error } });
+  it("says a refusal as the server worded it", () => {
+    expect(dropFailure(409, body("he is on ESPN's undroppable list"), "x")).toEqual({ text: "he is on ESPN's undroppable list", reload: false, moved: false });
+  });
+  it("offers the reload whenever the drop may have happened", () => {
+    expect(dropFailure(502, body("ESPN did not answer — the drop may have happened; reload"), "x").reload).toBe(true);
+    const silent = dropFailure(null, null, "timed out");
+    expect(silent.reload).toBe(true);
+    expect(silent.text).toMatch(/may have dropped him/);
+  });
+  it("a 500 with no reason may have come after ESPN took the drop", () => {
+    expect(dropFailure(500, null, "boom")).toEqual(dropFailure(null, null, "timed out"));
   });
 });

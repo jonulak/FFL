@@ -853,6 +853,50 @@ def test_roster_add_into_an_open_spot(add_env):
     assert api.espn_write._fake(home_league()).adds == [{"add": 102, "drop": None}]
 
 
+def _drops():
+    return api.espn_write._fake(home_league()).drops
+
+
+def test_roster_drop_takes_a_healthy_man_off_ir(add_env, monkeypatch):
+    """The stuck roster: on IR with no designation ESPN refuses every other move, and a drop is the way out."""
+    monkeypatch.setenv("FFL_RECORD_FAKE", "1")
+    roster = api.espn_season.free_agent_pool()["roster"]
+    roster[0].update(slot="IR", injury="ACTIVE")
+    add_env.post("/claims", json={"groups": [{"targets": [101], "cuts": [1, 2], "open": 0}]})
+    r = add_env.post("/roster/drop", json={"player_id": 1})
+    assert r.status_code == 200 and _drops() == [1]
+    d = db.decisions(ref=home_league())[0]
+    assert (d["kind"], d["title"], d["player_ids"]) == ("drop", "[fake] Week 6 drop: R1", [1])
+    assert r.json()["decision"] == {"id": d["id"], "needs_rationale": True}
+    assert db.claim_plan(6, ref=home_league())["groups"] == [{"targets": [101], "cuts": [2], "open": 0}]
+
+
+def test_roster_drop_refuses(add_env, monkeypatch):
+    add_env.locked = {1}
+    r = add_env.post("/roster/drop", json={"player_id": 1})
+    assert r.status_code == 409 and "game has started" in r.json()["detail"]["error"]
+    assert add_env.post("/roster/drop", json={"player_id": 99}).status_code == 409, "not on my roster"
+    monkeypatch.setattr(api.espn_season, "roster_flags", lambda lg, **k: {2: {"locked": False, "droppable": False}})
+    r = add_env.post("/roster/drop", json={"player_id": 2})
+    assert r.status_code == 409 and "undroppable" in r.json()["detail"]["error"]
+    assert _drops() == []
+
+
+def test_roster_drop_refuses_once_espns_week_turned(add_env, monkeypatch):
+    monkeypatch.setattr(api.espn_season, "league_period", lambda p, **k: p)
+    api.espn_write._fake(home_league()).period = 7
+    r = add_env.post("/roster/drop", json={"player_id": 1})
+    assert r.status_code == 409 and "week changed" in r.json()["detail"]["error"] and _drops() == []
+
+
+def test_roster_drop_with_no_answer_says_it_may_have_happened(add_env, monkeypatch):
+    def silent(*a, **k):
+        raise requests.ConnectionError("gone")
+    monkeypatch.setattr(api.espn_write, "drop_player", silent)
+    r = add_env.post("/roster/drop", json={"player_id": 1})
+    assert r.status_code == 502 and r.json()["detail"]["uncertain"] is True
+
+
 def test_instant_add_rebuilds_only_the_roster_pages_inline(claims_env):
     built = {"week:current": 0, "player:9": 0}
 

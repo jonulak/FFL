@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from datetime import datetime
 
-KINDS = ("lineup", "sit", "unsit", "claims", "free_add", "trade", "draft", "note")
+KINDS = ("lineup", "sit", "unsit", "claims", "free_add", "drop", "trade", "draft", "note")
 
 _LINEUP = [("followed_call", "Followed the call"), ("matchup", "Matchup"), ("injury", "Injury/practice report"),
            ("usage", "Usage trend"), ("weather", "Weather"), ("gut", "Gut"), ("other", "Other")]
@@ -23,7 +23,7 @@ _ROSTER = [("best_ros", "Best ROS add"), ("injury_fill", "Injury fill-in"), ("by
            ("stash", "Handcuff/stash"), ("breakout", "Usage breakout"), ("cut_dead", "Cut dead weight"), ("other", "Other")]
 _TRADE = [("need", "Positional need"), ("sell_high", "Sell high"), ("buy_low", "Buy low"), ("schedule", "Bye/schedule"),
           ("other", "Other")]
-PRESETS = {"lineup": _LINEUP, "sit": _LINEUP, "unsit": _LINEUP, "claims": _ROSTER, "free_add": _ROSTER, "trade": _TRADE,
+PRESETS = {"lineup": _LINEUP, "sit": _LINEUP, "unsit": _LINEUP, "claims": _ROSTER, "free_add": _ROSTER, "drop": _ROSTER, "trade": _TRADE,
            "draft": [("other", "Other")], "note": [("other", "Other")]}
 
 DRAFT_DAY = "2026-09-07"  # entries on or before it are the draft era, which has no fantasy week
