@@ -1,7 +1,7 @@
 # The API image; the jobs container runs it too, with `crond -f -L /dev/stdout` as its command.
 # Bases pinned by digest (Dependabot bumps them): a floating tag's upstream rebuild would rebuild every layer, and every
 # install's upgrade would pull the whole image again instead of the layers that changed.
-FROM python:3.12-slim@sha256:aa943ce411423c7582288f18707ff66eddcbaeb510502d747a72aeb34f30d159
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a
 # images.yml sets it (a constant) so the build is reproducible: in the RUNs' env, Python compiles hash-checked .pycs
 ARG SOURCE_DATE_EPOCH
 
